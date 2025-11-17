@@ -1,0 +1,330 @@
+-- Enhanced Aimbot + ESP Script (Updated: draggable like PC app, smaller UI, scrollable content with mouse wheel and arrow buttons)
+-- Ready to paste into a LocalScript
+
+local Players = game:GetService("Players")
+local UserInputService = game:GetService("UserInputService")
+local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
+local LocalPlayer = Players.LocalPlayer
+local Camera = workspace.CurrentCamera
+
+-- Settings
+local Holding = false
+_G.AimbotEnabled = true
+_G.TeamCheck = false
+_G.AimPart = "Head"
+_G.Sensitivity = 0.05
+_G.CircleRadius = 80
+_G.CircleColor = Color3.fromRGB(255,0,0)
+local ESPEnabled = false
+local RainbowEnabled = false
+local FOVHidden = false
+local ESPPointSize = 8
+local ESPPointColor = Color3.fromRGB(0,255,255)
+local ESPTargetPart = "HumanoidRootPart"
+local ESPSmooth = true
+local ESPTweenTime = 0.06
+local LastKilledPlayer = nil
+
+-- Drawing FOV Circle
+local success, FOVCircle = pcall(function() return Drawing.new("Circle") end)
+if success and FOVCircle then
+	FOVCircle.Position = Vector2.new(Camera.ViewportSize.X/2, Camera.ViewportSize.Y/2)
+	FOVCircle.Radius = _G.CircleRadius
+	FOVCircle.Filled = false
+	FOVCircle.Color = _G.CircleColor
+	FOVCircle.Visible = _G.AimbotEnabled
+	FOVCircle.Transparency = 0.6
+	FOVCircle.NumSides = 64
+	FOVCircle.Thickness = 2
+end
+local FOVHue = 0
+
+-- GUI: smaller floating window with draggable title and scrollable content
+local ScreenGui = Instance.new("ScreenGui")
+ScreenGui.Parent = LocalPlayer:WaitForChild("PlayerGui")
+ScreenGui.ResetOnSpawn = false
+
+local Window = Instance.new("Frame")
+Window.Size = UDim2.new(0,320,0,420)
+Window.Position = UDim2.new(0.02,0,0.06,0)
+Window.BackgroundColor3 = Color3.fromRGB(28,28,28)
+Window.AnchorPoint = Vector2.new(0,0)
+Window.Parent = ScreenGui
+local WindowCorner = Instance.new("UICorner") WindowCorner.CornerRadius = UDim.new(0,10) WindowCorner.Parent = Window
+
+-- Titlebar (draggable like PC app)
+local TitleBar = Instance.new("Frame")
+TitleBar.Size = UDim2.new(1,0,0,34)
+TitleBar.BackgroundTransparency = 1
+TitleBar.Parent = Window
+local Title = Instance.new("TextLabel")
+Title.Size = UDim2.new(1,0,1,0)
+Title.BackgroundTransparency = 1
+Title.Text = "VI VNZO - Enhanced"
+Title.TextColor3 = Color3.fromRGB(255,0,0)
+Title.TextScaled = true
+Title.Font = Enum.Font.GothamBlack
+Title.Parent = TitleBar
+
+-- Close button
+local CloseBtn = Instance.new("TextButton") CloseBtn.Size = UDim2.new(0,28,0,28) CloseBtn.Position = UDim2.new(1,-34,0,3)
+CloseBtn.AnchorPoint = Vector2.new(0,0)
+CloseBtn.BackgroundColor3 = Color3.fromRGB(50,50,50)
+CloseBtn.Text = "X" CloseBtn.TextScaled = true CloseBtn.Font = Enum.Font.GothamBold CloseBtn.Parent = Window
+local closeCorner = Instance.new('UICorner'); closeCorner.CornerRadius = UDim.new(0,6); closeCorner.Parent = CloseBtn
+CloseBtn.MouseButton1Click:Connect(function() Window.Visible = false end)
+
+-- ScrollingFrame for options (mouse wheel supported)
+local Scroll = Instance.new("ScrollingFrame")
+Scroll.Size = UDim2.new(1,0,1,-40)
+Scroll.Position = UDim2.new(0,0,0,40)
+Scroll.BackgroundTransparency = 1
+Scroll.CanvasSize = UDim2.new(0,0,0,600)
+Scroll.ScrollBarThickness = 8
+Scroll.Parent = Window
+local UIList = Instance.new("UIListLayout") UIList.Parent = Scroll UIList.SortOrder = Enum.SortOrder.LayoutOrder UIList.Padding = UDim.new(0,6)
+local UIPadding = Instance.new("UIPadding") UIPadding.Parent = Scroll UIPadding.PaddingLeft = UDim.new(0,8) UIPadding.PaddingRight = UDim.new(0,8) UIPadding.PaddingTop = UDim.new(0,6)
+
+-- Helper constructors
+local function smallLabel(txt)
+	local Label = Instance.new("TextLabel")
+	Label.Size = UDim2.new(1,0,0,18)
+	Label.BackgroundTransparency = 1
+	Label.Text = txt
+	Label.TextColor3 = Color3.fromRGB(230,230,230)
+	Label.TextScaled = true
+	Label.Font = Enum.Font.Gotham
+	Label.TextXAlignment = Enum.TextXAlignment.Left
+	Label.Parent = Scroll
+	return Label
+end
+local function button(name)
+	local btn = Instance.new("TextButton")
+	btn.Size = UDim2.new(1,0,0,34)
+	btn.BackgroundColor3 = Color3.fromRGB(50,50,50)
+	btn.Text = name
+	btn.TextColor3 = Color3.fromRGB(255,255,255)
+	btn.TextScaled = true
+	btn.Font = Enum.Font.GothamBold
+	btn.Parent = Scroll
+	local c = Instance.new("UICorner") c.CornerRadius = UDim.new(0,8) c.Parent = btn
+	return btn
+end
+local function textbox(default)
+	local Box = Instance.new("TextBox")
+	Box.Size = UDim2.new(1,0,0,30)
+	Box.BackgroundColor3 = Color3.fromRGB(44,44,44)
+	Box.TextColor3 = Color3.fromRGB(255,255,255)
+	Box.Text = tostring(default)
+	Box.TextScaled = true
+	Box.ClearTextOnFocus = false
+	Box.Font = Enum.Font.GothamBold
+	Box.Parent = Scroll
+	local c = Instance.new("UICorner") c.CornerRadius = UDim.new(0,6) c.Parent = Box
+	return Box
+end
+
+-- Controls (compact)
+local RainbowBtn = button("Rainbow FOV")
+local ESPBtn = button("ESP")
+local HideFOVBtn = button("Hide FOV")
+local TeamCheckBtn = button("Team Check")
+local function setToggleVisual(b,s) b.BackgroundColor3 = s and Color3.fromRGB(0,200,0) or Color3.fromRGB(50,50,50) end
+RainbowBtn.MouseButton1Click:Connect(function() RainbowEnabled = not RainbowEnabled setToggleVisual(RainbowBtn,RainbowEnabled) end)
+ESPBtn.MouseButton1Click:Connect(function() ESPEnabled = not ESPEnabled setToggleVisual(ESPBtn,ESPEnabled) end)
+HideFOVBtn.MouseButton1Click:Connect(function() FOVHidden = not FOVHidden setToggleVisual(HideFOVBtn,FOVHidden) end)
+TeamCheckBtn.MouseButton1Click:Connect(function() _G.TeamCheck = not _G.TeamCheck setToggleVisual(TeamCheckBtn,_G.TeamCheck) end)
+
+-- Aim part
+smallLabel("Aim Part : ".._G.AimPart)
+local AimBox = textbox(_G.AimPart)
+AimBox.FocusLost:Connect(function() if AimBox.Text~="" then _G.AimPart = AimBox.Text end end)
+
+-- ESP Target area buttons
+smallLabel("ESP Target Part")
+local choices = Instance.new('Frame') choices.Size = UDim2.new(1,0,0,36) choices.BackgroundTransparency=1 choices.Parent = Scroll
+local cHead = Instance.new('TextButton') cHead.Size = UDim2.new(0.32,0,1,0) cHead.Position = UDim2.new(0,0,0,0) cHead.Text='Head' cHead.Parent = choices
+local cBody = Instance.new('TextButton') cBody.Size = UDim2.new(0.32,0,1,0) cBody.Position = UDim2.new(0.34,0,0,0) cBody.Text='Body' cBody.Parent = choices
+local cUnder = Instance.new('TextButton') cUnder.Size = UDim2.new(0.32,0,1,0) cUnder.Position = UDim2.new(0.68,0,0,0) cUnder.Text='Under' cUnder.Parent = choices
+for _,b in pairs({cHead,cBody,cUnder}) do b.BackgroundColor3 = Color3.fromRGB(50,50,50); b.TextScaled=true; b.Font=Enum.Font.GothamBold; local cc=Instance.new('UICorner'); cc.CornerRadius=UDim.new(0,6); cc.Parent=b end
+cHead.MouseButton1Click:Connect(function() ESPTargetPart='Head' end)
+cBody.MouseButton1Click:Connect(function() ESPTargetPart='HumanoidRootPart' end)
+cUnder.MouseButton1Click:Connect(function() ESPTargetPart='Under' end)
+
+-- ESP Size with arrows and mouse wheel support inside window
+smallLabel('ESP Size : '..ESPPointSize)
+local sizeFrame = Instance.new('Frame') sizeFrame.Size = UDim2.new(1,0,0,36) sizeFrame.BackgroundTransparency=1 sizeFrame.Parent = Scroll
+local minus = Instance.new('TextButton') minus.Size = UDim2.new(0.18,0,1,0) minus.Position=UDim2.new(0,0,0,0) minus.Text='-' minus.Parent=sizeFrame
+local sizeBox = Instance.new('TextBox') sizeBox.Size = UDim2.new(0.64,0,1,0) sizeBox.Position=UDim2.new(0.19,0,0,0) sizeBox.Text=tostring(ESPPointSize) sizeBox.Parent = sizeFrame
+local plus = Instance.new('TextButton') plus.Size = UDim2.new(0.18,0,1,0) plus.Position = UDim2.new(0.83,0,0,0) plus.Text='+' plus.Parent=sizeFrame
+for _,v in pairs({minus,plus}) do v.BackgroundColor3=Color3.fromRGB(50,50,50); v.TextScaled=true; v.Font=Enum.Font.GothamBold; local cc=Instance.new('UICorner'); cc.CornerRadius=UDim.new(0,6); cc.Parent=v end
+sizeBox.BackgroundColor3 = Color3.fromRGB(40,40,40); sizeBox.TextScaled=true; sizeBox.Font=Enum.Font.GothamBold
+minus.MouseButton1Click:Connect(function() ESPPointSize = math.max(1, ESPPointSize-1) sizeBox.Text=tostring(ESPPointSize) end)
+plus.MouseButton1Click:Connect(function() ESPPointSize = math.min(100, ESPPointSize+1) sizeBox.Text=tostring(ESPPointSize) end)
+sizeBox.FocusLost:Connect(function() local v=tonumber(sizeBox.Text) if v then ESPPointSize=math.clamp(math.floor(v),1,100) sizeBox.Text=tostring(ESPPointSize) end end)
+
+-- FOV & sensitivity boxes
+smallLabel('FOV Size : '.._G.CircleRadius) local FOVBox = textbox(_G.CircleRadius) FOVBox.FocusLost:Connect(function() local v=tonumber(FOVBox.Text) if v then _G.CircleRadius=math.clamp(v,1,800) FOVBox.Text=tostring(_G.CircleRadius) end end)
+smallLabel('Aimbot Sensitivity (s): '.._G.Sensitivity) local SensBox = textbox(_G.Sensitivity) SensBox.FocusLost:Connect(function() local v=tonumber(SensBox.Text) if v then _G.Sensitivity=math.clamp(v,0.001,0.5) SensBox.Text=tostring(_G.Sensitivity) end end)
+smallLabel('ESP Tween Time : '..ESPTweenTime) local ESPSpeedBox = textbox(ESPTweenTime) ESPSpeedBox.FocusLost:Connect(function() local v=tonumber(ESPSpeedBox.Text) if v then ESPTweenTime=math.clamp(v,0,0.5) ESPSpeedBox.Text=tostring(ESPTweenTime) end end)
+
+-- Color boxes
+local function colorBox(labelText, initialColor, callback)
+	smallLabel(labelText)
+	local Box = textbox(tostring(math.floor(initialColor.R*255))..","..tostring(math.floor(initialColor.G*255))..","..tostring(math.floor(initialColor.B*255)))
+	Box.FocusLost:Connect(function()
+		local txt=Box.Text local r,g,b = txt:match('(%d+)%s*,%s*(%d+)%s*,%s*(%d+)')
+		if r and g and b then r=math.clamp(tonumber(r),0,255) g=math.clamp(tonumber(g),0,255) b=math.clamp(tonumber(b),0,255) callback(Color3.fromRGB(r,g,b)) Box.Text=r..","..g..","..b end
+	end)
+end
+colorBox('FOV Color (R,G,B)', _G.CircleColor, function(c) _G.CircleColor = c end)
+colorBox('ESP Color (R,G,B)', ESPPointColor, function(c) ESPPointColor = c end)
+
+-- Input handling (aiming & toggles)
+UserInputService.InputBegan:Connect(function(input, processed)
+	if processed then return end
+	if input.UserInputType==Enum.UserInputType.MouseButton2 then Holding=true
+	elseif input.KeyCode==Enum.KeyCode.B then _G.AimbotEnabled = not _G.AimbotEnabled
+	elseif input.KeyCode==Enum.KeyCode.N then Window.Visible = not Window.Visible
+	end
+end)
+UserInputService.InputEnded:Connect(function(input) if input.UserInputType==Enum.UserInputType.MouseButton2 then Holding=false end end)
+
+-- Mouse wheel scroll for scroll frame
+UserInputService.InputChanged:Connect(function(input)
+	if input.UserInputType==Enum.UserInputType.MouseWheel then
+		local delta = input.Position.Z
+		local current = Scroll.CanvasPosition.Y - (delta * 20)
+		Scroll.CanvasPosition = Vector2.new(0, math.clamp(current, 0, Scroll.CanvasSize.Y.Offset - Scroll.AbsoluteWindowSize.Y))
+	end
+end)
+
+-- Make window draggable by TitleBar
+local dragging, dragInput, startPos, startWindowPos = false, nil, nil, nil
+TitleBar.InputBegan:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.MouseButton1 then
+		dragging = true
+		startPos = input.Position
+		startWindowPos = Window.Position
+		input.Changed:Connect(function() if input.UserInputState==Enum.UserInputState.End then dragging=false end end)
+	end
+end)
+TitleBar.InputChanged:Connect(function(input) if input.UserInputType==Enum.UserInputType.MouseMovement then dragInput = input end end)
+UserInputService.InputChanged:Connect(function(input)
+	if input==dragInput and dragging then
+		local delta = input.Position - startPos
+		Window.Position = UDim2.new(startWindowPos.X.Scale, startWindowPos.X.Offset + delta.X, startWindowPos.Y.Scale, startWindowPos.Y.Offset + delta.Y)
+	end
+end)
+
+-- ESP management
+local ESPCircles = {}
+local function createESPForPlayer(pl)
+	if ESPCircles[pl] then return end
+	local success, c = pcall(function() return Drawing.new('Circle') end)
+	if not success or not c then return end
+	c.Radius = ESPPointSize c.Filled=true c.Thickness=1 c.Visible=false
+	ESPCircles[pl] = {draw=c, targetPos=nil}
+end
+local function removeESPForPlayer(pl) if ESPCircles[pl] then pcall(function() ESPCircles[pl].draw:Remove() end) ESPCircles[pl]=nil end end
+for _,p in pairs(Players:GetPlayers()) do if p~=LocalPlayer then createESPForPlayer(p) end end
+Players.PlayerAdded:Connect(function(p) if p~=LocalPlayer then createESPForPlayer(p) end end)
+Players.PlayerRemoving:Connect(function(p) removeESPForPlayer(p) end)
+
+local function monitorCharacter(pl)
+	pl.CharacterAdded:Connect(function(char)
+		local humanoid = char:WaitForChild('Humanoid',5)
+		if humanoid then humanoid.Died:Connect(function() LastKilledPlayer=pl wait(1.5) if LastKilledPlayer==pl then LastKilledPlayer=nil end end) end
+	end)
+end
+for _,p in pairs(Players:GetPlayers()) do if p~=LocalPlayer then monitorCharacter(p) end end
+Players.PlayerAdded:Connect(function(p) if p~=LocalPlayer then monitorCharacter(p) end end)
+
+local function getPartPosition(pl)
+	if not pl.Character then return nil end
+	if ESPTargetPart=='Head' and pl.Character:FindFirstChild('Head') then return pl.Character.Head.Position end
+	if ESPTargetPart=='HumanoidRootPart' and pl.Character:FindFirstChild('HumanoidRootPart') then return pl.Character.HumanoidRootPart.Position end
+	if ESPTargetPart=='Under' and pl.Character:FindFirstChild('HumanoidRootPart') then return pl.Character.HumanoidRootPart.Position - Vector3.new(0,2,0) end
+	if pl.Character:FindFirstChild(ESPTargetPart) then return pl.Character[ESPTargetPart].Position end
+	return nil
+end
+
+-- Get closest player (only alive players in same game, ignores lobby-only)
+local function GetClosestPlayer()
+	local maxDist = _G.CircleRadius
+	local target = nil
+	local center = Vector2.new(UserInputService:GetMouseLocation().X, UserInputService:GetMouseLocation().Y)
+	for pl,entry in pairs(ESPCircles) do
+		if pl and pl.Character and pl.Character:FindFirstChild('Humanoid') and pl.Character.Humanoid.Health>0 then
+			if not pl:IsDescendantOf(game) then continue end
+			if _G.TeamCheck and pl.Team==LocalPlayer.Team then continue end
+			local pos = getPartPosition(pl)
+			if pos then
+				local pos3,onScreen = Camera:WorldToViewportPoint(pos)
+				local vec2 = Vector2.new(pos3.X,pos3.Y)
+				local dist=(center-vec2).Magnitude
+				if onScreen and dist<maxDist then
+					maxDist=dist
+					target=pl
+				end
+			end
+		end
+	end
+	return target
+end
+
+-- Render loop
+RunService.RenderStepped:Connect(function()
+	if FOVCircle then
+		if RainbowEnabled then FOVHue=(FOVHue+0.003)%1 FOVCircle.Color=Color3.fromHSV(FOVHue,1,1) else FOVCircle.Color=_G.CircleColor end
+		local mousePos = UserInputService:GetMouseLocation()
+		FOVCircle.Position = Vector2.new(mousePos.X, mousePos.Y)
+		FOVCircle.Radius = _G.CircleRadius
+		FOVCircle.Visible = _G.AimbotEnabled and not FOVHidden
+	end
+	Title.TextColor3 = Color3.fromHSV((tick()/5)%1,1,1)
+
+	-- Aimbot
+	if _G.AimbotEnabled and Holding then
+		local target = GetClosestPlayer()
+		if target and target.Character then
+			local partPos = getPartPosition(target)
+			if partPos and target.Character:FindFirstChild(_G.AimPart) then
+				pcall(function()
+					local newCFrame = CFrame.new(Camera.CFrame.Position, partPos)
+					Camera.CFrame = Camera.CFrame:Lerp(newCFrame, math.clamp(1 - math.exp(-_G.Sensitivity*60), 0, 1))
+				end)
+			end
+		end
+	end
+
+	-- ESP
+	if ESPEnabled then
+		for pl,entry in pairs(ESPCircles) do
+			local draw = entry.draw
+			if pl and pl.Character and pl.Character:FindFirstChild('Humanoid') and pl.Character.Humanoid.Health>0 then
+				local pos = getPartPosition(pl)
+				if pos then local pos3,onScreen = Camera:WorldToViewportPoint(pos) draw.Visible = onScreen if onScreen then local dest = Vector2.new(pos3.X,pos3.Y) if ESPSmooth then if not entry.targetPos then entry.targetPos = dest end entry.targetPos = entry.targetPos:Lerp(dest, math.clamp(ESPTweenTime*60,0,1)) draw.Position = entry.targetPos else draw.Position = dest end draw.Radius = ESPPointSize
+
+					-- Color by team
+					if _G.TeamCheck then
+						if pl.Team == LocalPlayer.Team then
+							draw.Color = Color3.fromRGB(0,255,0)
+						else
+							draw.Color = Color3.fromRGB(255,0,0)
+						end
+					else
+						draw.Color = ESPPointColor
+					end
+
+				end end else if draw then draw.Visible=false end end
+			end
+	else
+		for _,entry in pairs(ESPCircles) do if entry.draw then entry.draw.Visible=false end end
+	end
+end)
+
+-- Cleanup
+local function cleanup() for _,entry in pairs(ESPCircles) do pcall(function() entry.draw:Remove() end) end ESPCircles = {} if FOVCircle then pcall(function() FOVCircle:Remove() end) end end
+game:BindToClose(cleanup)
